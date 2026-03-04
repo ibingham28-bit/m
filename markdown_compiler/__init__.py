@@ -1,0 +1,370 @@
+'''
+This file contains functions that work on entire documents at a time
+(and not line-by-line).
+'''
+
+import re
+from markdown_compiler.util.line_functions import (
+    compile_bold_stars,
+    compile_bold_underscore,
+    compile_code_inline,
+    compile_headers,
+    compile_images,
+    compile_italic_star,
+    compile_italic_underscore,
+    compile_links,
+    compile_strikethrough,
+)
+
+
+def compile_lines(text):
+    r'''
+    Apply all markdown transformations to the input text.
+
+    NOTE:
+    This function calls all of the functions you created above to convert the full markdown file into HTML.
+    This function also handles multiline markdown like <p> tags and <pre> tags;
+    because these are multiline commands, they cannot work with the line-by-line style of commands above.
+
+    NOTE:
+    The doctests are divided into two sets.
+    The first set of doctests below show how this function adds <p> tags and calls the functions above.
+    Once you implement the functions above correctly,
+    then this first set of doctests will pass.
+
+    NOTE:
+    For your assignment, the most important thing to take away from these test cases is how multiline tests can be formatted.
+
+    >>> compile_lines('This is a **bold** _italic_ `code` test.\nAnd *another line*!\n')
+    '<p>\nThis is a <b>bold</b> <i>italic</i> <code>code</code> test.\nAnd <i>another line</i>!\n</p>'
+
+    >>> compile_lines("""
+    ... This is a **bold** _italic_ `code` test.
+    ... And *another line*!
+    ... """)
+    '\n<p>\nThis is a <b>bold</b> <i>italic</i> <code>code</code> test.\nAnd <i>another line</i>!\n</p>'
+
+    >>> print(compile_lines("""
+    ... This is a **bold** _italic_ `code` test.
+    ... And *another line*!
+    ... """))
+    <BLANKLINE>
+    <p>
+    This is a <b>bold</b> <i>italic</i> <code>code</code> test.
+    And <i>another line</i>!
+    </p>
+
+    >>> print(compile_lines("""
+    ... *paragraph1*
+    ...
+    ... **paragraph2**
+    ...
+    ... `paragraph3`
+    ... """))
+    <BLANKLINE>
+    <p>
+    <i>paragraph1</i>
+    </p>
+    <p>
+    <b>paragraph2</b>
+    </p>
+    <p>
+    <code>paragraph3</code>
+    </p>
+
+    NOTE:
+    This second set of test cases tests multiline code blocks.
+
+    HINT:
+    In order to get some of these test cases to pass,
+    you will have to both add new code and remove some of the existing code that I provide you.
+
+    >>> print(compile_lines("""
+    ... ```
+    ... x = 1*2 + 3*4
+    ... ```
+    ... """))
+    <BLANKLINE>
+    <pre>
+    x = 1*2 + 3*4
+    </pre>
+    <BLANKLINE>
+
+    >>> print(compile_lines("""
+    ... Consider the following code block:
+    ... ```
+    ... x = 1*2 + 3*4
+    ... ```
+    ... """))
+    <BLANKLINE>
+    <p>
+    Consider the following code block:
+    <pre>
+    x = 1*2 + 3*4
+    </pre>
+    </p>
+
+    >>> print(compile_lines("""
+    ... Consider the following code block:
+    ... ```
+    ... x = 1*2 + 3*4
+    ... print('x=', x)
+    ... ```
+    ... And here's another code block:
+    ... ```
+    ... print(this_is_a_variable)
+    ... ```
+    ... """))
+    <BLANKLINE>
+    <p>
+    Consider the following code block:
+    <pre>
+    x = 1*2 + 3*4
+    print('x=', x)
+    </pre>
+    And here's another code block:
+    <pre>
+    print(this_is_a_variable)
+    </pre>
+    </p>
+
+    >>> print(compile_lines("""
+    ... ```
+    ... for i in range(10):
+    ...     print('i=',i)
+    ... ```
+    ... """))
+    <BLANKLINE>
+    <pre>
+    for i in range(10):
+        print('i=',i)
+    </pre>
+    <BLANKLINE>
+
+    >>> print(compile_lines("""
+    ... 1. this
+    ... 2. is
+    ... 3. a
+    ... 4. list
+    ... """))
+    <BLANKLINE>
+    <ol>
+    <li>this</li>
+    <li>is</li>
+    <li>a</li>
+    <li>list</li>
+    </ol>
+    <BLANKLINE>
+
+    >>> print(compile_lines("""
+    ... 1. this list has **bold**
+    ... 2. and _italic_ text
+    ... """))
+    <BLANKLINE>
+    <ol>
+    <li>this list has <b>bold</b></li>
+    <li>and <i>italic</i> text</li>
+    </ol>
+    <BLANKLINE>
+
+    >>> print(compile_lines("""
+    ... A paragraph.
+    ...
+    ... 1. first
+    ... 2. second
+    ...
+    ... Another paragraph.
+    ... """))
+    <BLANKLINE>
+    <p>
+    A paragraph.
+    </p>
+    <ol>
+    <li>first</li>
+    <li>second</li>
+    </ol>
+    <p>
+    Another paragraph.
+    </p>
+    '''
+    lines = text.split('\n')
+    new_lines = []
+    in_paragraph = False
+    in_code_block = False
+    in_ordered_list = False
+
+    for i, raw_line in enumerate(lines):
+        line = raw_line.strip()
+
+        if in_code_block:
+            if line.startswith('```'):
+                new_lines.append('</pre>')
+                in_code_block = False
+            else:
+                new_lines.append(raw_line)
+            continue
+
+        if line.startswith('```'):
+            if in_ordered_list:
+                new_lines.append('</ol>')
+                in_ordered_list = False
+            new_lines.append('<pre>')
+            in_code_block = True
+            continue
+
+        list_match = re.match(r'^(\d+)\.\s+(.*)$', line)
+        if list_match:
+            if in_paragraph:
+                new_lines.append('</p>')
+                in_paragraph = False
+            if not in_ordered_list:
+                new_lines.append('<ol>')
+                in_ordered_list = True
+            item_text = list_match.group(2)
+            item_text = compile_strikethrough(item_text)
+            item_text = compile_bold_stars(item_text)
+            item_text = compile_bold_underscore(item_text)
+            item_text = compile_italic_star(item_text)
+            item_text = compile_italic_underscore(item_text)
+            item_text = compile_code_inline(item_text)
+            item_text = compile_images(item_text)
+            item_text = compile_links(item_text)
+            new_lines.append(f'<li>{item_text}</li>')
+            continue
+
+        if in_ordered_list:
+            new_lines.append('</ol>')
+            in_ordered_list = False
+
+        if line == '':
+            if in_paragraph:
+                new_lines.append('</p>')
+                in_paragraph = False
+            else:
+                if i == 0 or i == len(lines) - 1:
+                    new_lines.append('')
+        else:
+            if line[0] != '#' and not in_paragraph:
+                new_lines.append('<p>')
+                in_paragraph = True
+            line = compile_headers(line)
+            line = compile_strikethrough(line)
+            line = compile_bold_stars(line)
+            line = compile_bold_underscore(line)
+            line = compile_italic_star(line)
+            line = compile_italic_underscore(line)
+            line = compile_code_inline(line)
+            line = compile_images(line)
+            line = compile_links(line)
+            new_lines.append(line)
+
+    if in_code_block:
+        new_lines.append('</pre>')
+    if in_ordered_list:
+        new_lines.append('</ol>')
+    if in_paragraph:
+        new_lines.append('</p>')
+
+    new_text = '\n'.join(new_lines)
+    return new_text
+
+
+def markdown_to_html(markdown, add_css):
+    '''
+    Convert the input markdown into valid HTML,
+    optionally adding CSS formatting.
+
+    NOTE:
+    This function is separated out from the `compile_lines` function so that the doctests are much simpler.
+    In particular, by splitting these functions in two,
+    there's no need to add all of the HTML boilerplate code to the doctests in `compile_lines`.
+
+    NOTE:
+    The code for this function is simple enough that we don't even have a "real" doctest.
+    The only purpose of this doctest is to run the function and ensure that there are no errors.
+    The `assert` function prints no output whenever the input is "truthy".
+
+    >>> assert(markdown_to_html('this *is* a _test_', False))
+    >>> assert(markdown_to_html('this *is* a _test_', True))
+    '''
+
+    html = '''
+<html>
+<head>
+    <style>
+    ins { text-decoration: line-through; }
+    </style>
+    '''
+    if add_css:
+        html += '''
+<link rel="stylesheet" href="https://izbicki.me/css/code.css" />
+<link rel="stylesheet" href="https://izbicki.me/css/default.css" />
+        '''
+    html += '''
+</head>
+<body>
+    ''' + compile_lines(markdown) + '''
+</body>
+</html>
+    '''
+    return html
+
+
+def minify(html):
+    r'''
+    Remove redundant whitespace (spaces and newlines) from the input HTML,
+    and convert all whitespace characters into spaces.
+
+    NOTE:
+    When we transfer HTML files over the internet,
+    we'd like them to be as small as possible in order to save bandwidth and make the webpage load faster.
+    Minifying html documents is an important step for webservers.
+    It may not seem like much, but at the scale of Google/Facebook,
+    it can reduce costs by millions of dollars annually.
+
+    >>> minify('       ')
+    ''
+    >>> minify('   a    ')
+    'a'
+    >>> minify('   a    b        c    ')
+    'a b c'
+    >>> minify('a b c')
+    'a b c'
+    >>> minify('a\nb\nc')
+    'a b c'
+    >>> minify('a \nb\n c')
+    'a b c'
+    >>> minify('a\n\n\n\n\n\n\n\n\n\n\n\n\n\nb\n\n\n\n\n\n\n\n\n\n')
+    'a b'
+    '''
+    return ' '.join(html.split())
+
+
+def convert_file(input_file, add_css):
+    '''
+    Convert the input markdown file into an HTML file.
+    If the input filename is `README.md`,
+    then the output filename will be `README.html`.
+
+    NOTE:
+    It is difficult to write meaningful doctests for functions that deal with files.
+    This is because we would have to create a bunch of different files to do so.
+    Therefore, there are no tests for this function.
+    But we can still be confident that this function will work because of the extensive tests on the "helper functions" that this function depends on.
+    '''
+
+    # validate that the input file is a markdown file
+    if input_file[-3:] != '.md':
+        raise ValueError('input_file does not end in .md')
+
+    # load the input file
+    with open(input_file, 'r') as f:
+        markdown = f.read()
+
+    # generate the HTML from the Markdown
+    html = markdown_to_html(markdown, add_css)
+    html = minify(html)
+
+    # write the output file
+    with open(input_file[:-2] + 'html', 'w') as f:
+        f.write(html)
